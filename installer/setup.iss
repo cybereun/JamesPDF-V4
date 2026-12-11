@@ -1,7 +1,7 @@
-﻿; James PDF V4.2.2 standalone installer
+﻿; James PDF V4.2.3 standalone installer
 
 #define MyAppName "James PDF"
-#define MyAppVersion "4.2.2"
+#define MyAppVersion "4.2.3"
 #define MyAppPublisher "Cybereun"
 #define MyAppExeName "JamePDF.exe"
 

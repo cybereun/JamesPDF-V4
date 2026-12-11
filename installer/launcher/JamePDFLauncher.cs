@@ -3,21 +3,23 @@ using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("JamesPDF")]
-[assembly: AssemblyDescription("James PDF 4.2.2 launcher")]
+[assembly: AssemblyDescription("James PDF 4.2.3 launcher")]
 [assembly: AssemblyCompany("Cybereun")]
 [assembly: AssemblyProduct("James PDF")]
 [assembly: AssemblyCopyright("Copyright (C) 2026 Cybereun")]
-[assembly: AssemblyFileVersion("4.2.2.0")]
-[assembly: AssemblyVersion("4.2.2.0")]
+[assembly: AssemblyFileVersion("4.2.3.0")]
+[assembly: AssemblyVersion("4.2.3.0")]
 
 internal static class Program
 {
     private const int DefaultPort = 5200;
-    private const string AppVersion = "4.2.2";
+    private const string AppVersion = "4.2.3";
     private const string AppTitle = "James PDF " + AppVersion;
 
     [STAThread]
@@ -57,23 +59,19 @@ internal static class Program
                 return 0;
             }
 
-            string url = "http://localhost:" + port + "/";
-            if (!IsJamesPdfReady(port))
+            try
             {
-                StartServer(nodeExe, appDir, port);
-                if (!WaitForJamesPdf(port, 15000))
-                {
-                    ShowError(
-                        AppTitle + " server did not start.\n\n" +
-                        "The port " + port + " may already be in use, or a dependency failed to load.\n" +
-                        "Try reinstalling " + AppTitle + " and run it again.");
-                    return 4;
-                }
+                port = GetServerPort(nodeExe, appDir, port);
+            }
+            catch (Exception ex)
+            {
+                ShowError(AppTitle + " server did not start.\n\n" + ex.Message);
+                return 4;
             }
 
             if (!noBrowser)
             {
-                OpenAppWindow(url);
+                OpenAppWindow("http://localhost:" + port + "/");
             }
 
             return 0;
@@ -97,7 +95,59 @@ internal static class Program
         return AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
-    private static void StartServer(string nodeExe, string appDir, int port)
+    private static int GetServerPort(string nodeExe, string appDir, int preferredPort)
+    {
+        string scope;
+        using (SHA256 hash = SHA256.Create())
+        {
+            string key = appDir.ToUpperInvariant() + "|" + AppVersion + "|" + preferredPort;
+            scope = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(key))).Replace("-", "");
+        }
+
+        string startupDirectory = Path.Combine(Path.GetTempPath(), "JamesPDF");
+        Directory.CreateDirectory(startupDirectory);
+        string startupFile = Path.Combine(startupDirectory, scope + ".status");
+        using (Mutex startupLock = new Mutex(false, @"Local\JamesPDF-" + scope))
+        {
+            try
+            {
+                if (!startupLock.WaitOne(20000))
+                {
+                    throw new TimeoutException("Another James PDF launch did not finish in time.");
+                }
+            }
+            catch (AbandonedMutexException)
+            {
+                // The previous launcher exited. Check its status before starting another server.
+            }
+
+            try
+            {
+                int port;
+                int processId;
+                if (TryReadServerStatus(startupFile, out port, out processId) && IsJamesPdfReady(port, processId))
+                {
+                    return port;
+                }
+                if (IsJamesPdfReady(preferredPort, null))
+                {
+                    return preferredPort;
+                }
+
+                File.Delete(startupFile);
+                using (Process server = StartServer(nodeExe, appDir, preferredPort, startupFile))
+                {
+                    return WaitForServer(server, startupFile);
+                }
+            }
+            finally
+            {
+                startupLock.ReleaseMutex();
+            }
+        }
+    }
+
+    private static Process StartServer(string nodeExe, string appDir, int port, string startupFile)
     {
         ProcessStartInfo info = new ProcessStartInfo();
         info.FileName = nodeExe;
@@ -107,52 +157,92 @@ internal static class Program
         info.CreateNoWindow = true;
         info.WindowStyle = ProcessWindowStyle.Hidden;
         info.EnvironmentVariables["PORT"] = port.ToString();
+        info.EnvironmentVariables["JAMEPDF_STARTUP_FILE"] = startupFile;
 
-        Process.Start(info);
+        return Process.Start(info);
     }
 
-    private static bool WaitForJamesPdf(int port, int timeoutMs)
+    private static int WaitForServer(Process server, string startupFile)
     {
         Stopwatch watch = Stopwatch.StartNew();
-        while (watch.ElapsedMilliseconds < timeoutMs)
+        while (watch.ElapsedMilliseconds < 15000)
         {
-            if (IsJamesPdfReady(port))
+            if (server.HasExited)
             {
-                return true;
+                string status = ReadStartupStatus(startupFile);
+                const string errorPrefix = "ERROR\n";
+                string message = status.StartsWith(errorPrefix, StringComparison.Ordinal)
+                    ? status.Substring(errorPrefix.Length)
+                    : "Node.js exited during startup (exit code " + server.ExitCode + ").";
+                throw new InvalidOperationException(message);
             }
 
-            Thread.Sleep(500);
+            int port;
+            int processId;
+            if (TryReadServerStatus(startupFile, out port, out processId) && processId == server.Id)
+            {
+                return port;
+            }
+            Thread.Sleep(100);
         }
 
-        return false;
+        if (!server.HasExited)
+        {
+            server.Kill();
+            server.WaitForExit(1000);
+        }
+        throw new TimeoutException("Node.js did not report a listening port within 15 seconds.");
     }
 
-    private static bool IsJamesPdfReady(int port)
+    private static string ReadStartupStatus(string startupFile)
     {
         try
         {
-            string body = ReadUrl("http://127.0.0.1:" + port + "/api/health", 3000);
-            return body.IndexOf("\"version\":\"" + AppVersion + "\"", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   body.IndexOf("\"appName\":\"JamePDF V" + AppVersion + "\"", StringComparison.OrdinalIgnoreCase) >= 0;
+            using (FileStream stream = File.Open(startupFile, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            using (StreamReader reader = new StreamReader(stream))
+            {
+                return reader.ReadToEnd();
+            }
         }
-        catch
+        catch (IOException)
         {
-            return false;
+            return String.Empty;
         }
     }
 
-    private static string ReadUrl(string url, int timeoutMs)
+    private static bool TryReadServerStatus(string startupFile, out int port, out int processId)
     {
-        HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
-        request.Method = "GET";
-        request.Timeout = timeoutMs;
-        request.ReadWriteTimeout = timeoutMs;
+        string[] fields = ReadStartupStatus(startupFile).Split(' ');
+        port = 0;
+        processId = 0;
+        return fields.Length == 2 &&
+               Int32.TryParse(fields[0], out port) && port > 0 && port < 65536 &&
+               Int32.TryParse(fields[1], out processId) && processId > 0;
+    }
 
-        using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
-        using (Stream stream = response.GetResponseStream())
-        using (StreamReader reader = new StreamReader(stream))
+    private static bool IsJamesPdfReady(int port, int? expectedProcessId)
+    {
+        try
         {
-            return reader.ReadToEnd();
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/launcher/ready");
+            request.Proxy = null;
+            request.AllowAutoRedirect = false;
+            request.Timeout = 750;
+
+            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            {
+                string marker = response.Headers["X-JamePDF-Server"] ?? String.Empty;
+                string prefix = AppVersion + " ";
+                int processId;
+                return response.StatusCode == HttpStatusCode.NoContent &&
+                       marker.StartsWith(prefix, StringComparison.Ordinal) &&
+                       Int32.TryParse(marker.Substring(prefix.Length), out processId) && processId > 0 &&
+                       (!expectedProcessId.HasValue || processId == expectedProcessId.Value);
+            }
+        }
+        catch (WebException)
+        {
+            return false;
         }
     }
 

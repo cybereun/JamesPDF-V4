@@ -11,6 +11,18 @@ const APP_NODE_MODULES = path.join(__dirname, 'node_modules');
 });
 
 const fs = require('fs');
+const STARTUP_FILE = process.env.JAMEPDF_STARTUP_FILE;
+
+function reportStartupError(error) {
+  try {
+    fs.writeFileSync(STARTUP_FILE, `ERROR\n${error.message}`, 'utf8');
+  } catch {
+    // Keep Node's original startup error if the launcher status file is unavailable.
+  }
+}
+
+if (STARTUP_FILE) process.once('uncaughtExceptionMonitor', reportStartupError);
+
 const os = require('os');
 const crypto = require('crypto');
 const { spawn, spawnSync } = require('child_process');
@@ -3474,9 +3486,10 @@ function kordocJsonResponse(id, originalName, result, html, images) {
 
 function requireLocalUpdateRequest(req) {
   const origin = String(req.get('Origin') || '');
+  const port = req.socket.localPort;
   const allowedOrigins = new Set([
-    `http://localhost:${PORT}`,
-    `http://127.0.0.1:${PORT}`,
+    `http://localhost:${port}`,
+    `http://127.0.0.1:${port}`,
   ]);
   if (!allowedOrigins.has(origin)) {
     const error = new Error('업데이트 설치는 James PDF 앱 화면에서만 실행할 수 있습니다.');
@@ -3522,6 +3535,12 @@ app.post('/api/update/install', asyncRoute(async (req, res) => {
     throw error;
   }
 }));
+
+app.get('/api/launcher/ready', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-JamePDF-Server', `${APP_VERSION} ${process.pid}`);
+  res.status(204).end();
+});
 
 app.get('/api/health', asyncRoute(async (req, res) => {
   const gs = ghostscriptCommand();
@@ -4516,6 +4535,22 @@ app.use((error, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`${APP_NAME} running at http://localhost:${PORT}`);
+const server = http.createServer(app);
+
+function retryOnPortConflict(error) {
+  if (PORT === 0 || (error.code !== 'EADDRINUSE' && error.code !== 'EACCES')) throw error;
+  // Port 0 lets Windows select and bind an available port in one operation.
+  server.listen(0);
+}
+
+server.once('error', retryOnPortConflict);
+server.once('listening', () => {
+  server.removeListener('error', retryOnPortConflict);
+  const { port } = server.address();
+  if (STARTUP_FILE) {
+    fs.writeFileSync(STARTUP_FILE, `${port} ${process.pid}`, 'utf8');
+    process.removeListener('uncaughtExceptionMonitor', reportStartupError);
+  }
+  console.log(`${APP_NAME} running at http://localhost:${port}`);
 });
+server.listen(PORT);

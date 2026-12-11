@@ -1,19 +1,21 @@
 ﻿# James PDF
 
-![Version](https://img.shields.io/badge/version-V4.2.2-2563eb?style=for-the-badge)
+![Version](https://img.shields.io/badge/version-V4.2.3-2563eb?style=for-the-badge)
 ![Developer](https://img.shields.io/badge/developer-Cybereun-111827?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/platform-Windows%20Desktop-0f766e?style=for-the-badge)
 ![PDF Studio](https://img.shields.io/badge/PDF-Studio-f97316?style=for-the-badge)
 ![AI Agent](https://img.shields.io/badge/AI-Agent%20Panel-7c3aed?style=for-the-badge)
 ![License](https://img.shields.io/badge/license-MIT-16a34a?style=for-the-badge)
 
-**Version:** V4.2.2  
+**Version:** V4.2.3  
 **Developer:** Cybereun  
 **Application Name:** James PDF  
-**Studio Label:** V4.2.2 PDF Studio  
+**Studio Label:** V4.2.3 PDF Studio  
 **License:** MIT
 
-James PDF V4.2.2는 PDF 보기, 추출, 편집, 변환, 보안, 인쇄, 검색, OCR 기반 분석, AI Agent 패널을 하나의 데스크톱 스타일 화면에서 사용할 수 있도록 구성한 Windows 중심 PDF Studio 프로그램입니다.
+James PDF V4.2.3은 PDF 보기, 추출, 편집, 변환, 보안, 인쇄, 검색, OCR 기반 분석, AI Agent 패널을 하나의 데스크톱 스타일 화면에서 사용할 수 있도록 구성한 Windows 중심 PDF Studio 프로그램입니다.
+
+기본 포트 `5200`이 사용 중이면 앱이 빈 포트를 선택하고 새 주소에서 창을 엽니다.
 
 ## 제작 과정 기록
 

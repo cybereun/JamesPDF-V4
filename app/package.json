@@ -1,7 +1,7 @@
 {
   "name": "jamepdf-v4-editor",
-  "version": "4.2.2",
-  "description": "James PDF 4.2.2 - professional local PDF viewer, editor, extractor, and AI agent panel",
+  "version": "4.2.3",
+  "description": "James PDF 4.2.3 - professional local PDF viewer, editor, extractor, and AI agent panel",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

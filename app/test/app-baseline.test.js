@@ -9,8 +9,9 @@ const packageJson = JSON.parse(
 );
 const serverSource = fs.readFileSync(path.join(appRoot, 'server.js'), 'utf8');
 
-test('the V4.2.2 application baseline is intact', () => {
-  assert.equal(packageJson.version, '4.2.2');
+test('the application baseline is intact', () => {
+  const indexSource = fs.readFileSync(path.join(appRoot, 'public/index.html'), 'utf8');
+  assert.ok(indexSource.includes(`<title>James PDF ${packageJson.version}</title>`));
   for (const relativePath of [
     'server.js',
     'public/index.html',
